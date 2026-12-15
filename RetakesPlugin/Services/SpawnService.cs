@@ -1,6 +1,7 @@
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
+using CounterStrikeSharp.API.Modules.Entities.Constants;
 using System.Drawing;
 
 using RetakesPlugin.Models;
@@ -11,7 +12,9 @@ namespace RetakesPlugin.Services;
 
 public static class SpawnService
 {
-    private static readonly List<uint> _spawnModelIndexes = new();
+    private readonly record struct SpawnEntity(uint Index, float SpawnX, float SpawnY, float SpawnZ);
+
+    private static readonly List<SpawnEntity> _spawnEntities = [];
 
     public static int ShowSpawns(RetakesPlugin plugin, List<Spawn> spawns, Bombsite? bombsite)
     {
@@ -22,7 +25,7 @@ public static class SpawnService
 
         ClearAllSpawnModels();
 
-        spawns = spawns.Where(spawn => spawn.Bombsite == bombsite).ToList();
+        spawns = [.. spawns.Where(spawn => spawn.Bombsite == bombsite)];
 
         foreach (var spawn in spawns)
         {
@@ -50,10 +53,13 @@ public static class SpawnService
             // Select model based on team
             string modelPath = spawn.Team == CsTeam.Terrorist ? "agents/models/tm_leet/tm_leet_variantb.vmdl" : "agents/models/ctm_sas/ctm_sas.vmdl";
 
-            model.SetModel(modelPath);
+            var keyValues = new CEntityKeyValues();
+            keyValues.SetString("model", modelPath);
+
             model.UseAnimGraph = false;
+            model.DispatchSpawn(keyValues);
             model.AcceptInput("SetAnimation", value: "tools_preview");
-            model.DispatchSpawn();
+            DisablePlayerCollision(model);
 
             // Set color based on team and planter status
             Color teamColor;
@@ -78,7 +84,7 @@ public static class SpawnService
 
             // Position the model
             model.Teleport(spawn.Vector, spawn.QAngle, new Vector(0, 0, 0));
-            if (model.Index != 0) _spawnModelIndexes.Add(model.Index);
+            TrackEntity(model.Index, spawn);
 
             CreateSpawnLabel(spawn);
 
@@ -89,6 +95,15 @@ public static class SpawnService
             Logger.LogError("SpawnService", $"Error creating spawn model: {ex.Message}");
             if (model.IsValid) model.Remove();
         }
+    }
+
+    private static void DisablePlayerCollision(CDynamicProp model)
+    {
+        model.Collision.CollisionGroup = (byte)CollisionGroup.COLLISION_GROUP_DEBRIS;
+        model.Collision.CollisionAttribute.CollisionGroup = (byte)CollisionGroup.COLLISION_GROUP_DEBRIS;
+
+        Utilities.SetStateChanged(model, "CCollisionProperty", "m_CollisionGroup");
+        Utilities.SetStateChanged(model, "CCollisionProperty", "m_collisionAttribute");
     }
 
     private static void CreateSpawnLabel(Spawn spawn)
@@ -130,7 +145,7 @@ public static class SpawnService
             spawnText.Teleport(textPos, textAngle);
             spawnText.DispatchSpawn();
 
-            if (spawnText.Index != 0) _spawnModelIndexes.Add(spawnText.Index);
+            TrackEntity(spawnText.Index, spawn);
         }
         catch (Exception ex)
         {
@@ -138,31 +153,35 @@ public static class SpawnService
         }
     }
 
+    private static void TrackEntity(uint index, Spawn spawn)
+    {
+        if (index == 0) return;
+
+        _spawnEntities.Add(new SpawnEntity(index, spawn.Vector.X, spawn.Vector.Y, spawn.Vector.Z));
+    }
+
     public static void RemoveSpawnBeam(Spawn spawn)
     {
         try
         {
-            var toRemove = new List<uint>();
-            foreach (var index in _spawnModelIndexes)
-            {
-                var entity = Utilities.GetEntityFromIndex<CBaseEntity>((int)index);
-                if (entity == null || !entity.IsValid) continue;
+            var toRemove = _spawnEntities.Where(spawnEntity => BelongsToSpawn(spawnEntity, spawn.Vector)).ToList();
+            var removedCount = 0;
 
-                if (IsEntityAtPosition(entity, spawn.Vector))
+            foreach (var spawnEntity in toRemove)
+            {
+                var entity = Utilities.GetEntityFromIndex<CBaseEntity>((int)spawnEntity.Index);
+                if (entity != null && entity.IsValid)
                 {
                     entity.Remove();
-                    toRemove.Add(index);
+                    removedCount++;
                 }
+
+                _spawnEntities.Remove(spawnEntity);
             }
 
-            foreach (var index in toRemove)
+            if (removedCount > 0)
             {
-                _spawnModelIndexes.Remove(index);
-            }
-
-            if (toRemove.Count > 0)
-            {
-                Logger.LogDebug("SpawnService", $"Removed {toRemove.Count} spawn visualization entities");
+                Logger.LogDebug("SpawnService", $"Removed {removedCount} spawn visualization entities");
             }
         }
         catch (Exception ex)
@@ -171,17 +190,13 @@ public static class SpawnService
         }
     }
 
-    private static bool IsEntityAtPosition(CBaseEntity entity, Vector position)
+    private static bool BelongsToSpawn(SpawnEntity spawnEntity, Vector spawnPosition)
     {
-        if (entity.AbsOrigin == null) return false;
+        var deltaX = spawnEntity.SpawnX - spawnPosition.X;
+        var deltaY = spawnEntity.SpawnY - spawnPosition.Y;
+        var deltaZ = spawnEntity.SpawnZ - spawnPosition.Z;
 
-        var distance = Math.Sqrt(
-            Math.Pow(entity.AbsOrigin.X - position.X, 2) +
-            Math.Pow(entity.AbsOrigin.Y - position.Y, 2) +
-            Math.Pow(entity.AbsOrigin.Z - position.Z, 2)
-        );
-
-        return distance < 50.0;
+        return deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ < 1.0f;
     }
 
     public static void ClearAllSpawnModels()
@@ -189,9 +204,9 @@ public static class SpawnService
         try
         {
             int clearedCount = 0;
-            for (int i = _spawnModelIndexes.Count - 1; i >= 0; i--)
+            for (int i = _spawnEntities.Count - 1; i >= 0; i--)
             {
-                var entity = Utilities.GetEntityFromIndex<CBaseEntity>((int)_spawnModelIndexes[i]);
+                var entity = Utilities.GetEntityFromIndex<CBaseEntity>((int)_spawnEntities[i].Index);
                 if (entity != null && entity.IsValid)
                 {
                     entity.Remove();
@@ -215,5 +230,5 @@ public static class SpawnService
     }
 
     public static void Reset() => ClearIndexes();
-    private static void ClearIndexes() => _spawnModelIndexes.Clear();
+    private static void ClearIndexes() => _spawnEntities.Clear();
 }
