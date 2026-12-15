@@ -52,10 +52,12 @@ public static class SpawnService
             // Select model based on team
             string modelPath = spawn.Team == CsTeam.Terrorist ? "agents/models/tm_leet/tm_leet_variantb.vmdl" : "agents/models/ctm_sas/ctm_sas.vmdl";
 
-            model.SetModel(modelPath);
+            var keyValues = new CEntityKeyValues();
+            keyValues.SetString("model", modelPath);
+
             model.UseAnimGraph = false;
+            model.DispatchSpawn(keyValues);
             model.AcceptInput("SetAnimation", value: "tools_preview");
-            model.DispatchSpawn();
 
             // Set color based on team and planter status
             Color teamColor;
