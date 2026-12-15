@@ -22,10 +22,10 @@ using RetakesPlugin.Commands.SpawnEditor;
 
 namespace RetakesPlugin;
 
-[MinimumApiVersion(369)]
+[MinimumApiVersion(381)]
 public class RetakesPlugin : BasePlugin, IPluginConfig<BaseConfigs>
 {
-    public const string Version = "3.1.2";
+    public const string Version = "3.1.3";
 
     #region Plugin Info
     public override string ModuleName => "Retakes Plugin";
