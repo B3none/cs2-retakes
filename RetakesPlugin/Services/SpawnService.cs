@@ -1,6 +1,7 @@
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Modules.Utils;
+using CounterStrikeSharp.API.Modules.Entities.Constants;
 using System.Drawing;
 
 using RetakesPlugin.Models;
@@ -58,6 +59,7 @@ public static class SpawnService
             model.UseAnimGraph = false;
             model.DispatchSpawn(keyValues);
             model.AcceptInput("SetAnimation", value: "tools_preview");
+            DisablePlayerCollision(model);
 
             // Set color based on team and planter status
             Color teamColor;
@@ -93,6 +95,15 @@ public static class SpawnService
             Logger.LogError("SpawnService", $"Error creating spawn model: {ex.Message}");
             if (model.IsValid) model.Remove();
         }
+    }
+
+    private static void DisablePlayerCollision(CDynamicProp model)
+    {
+        model.Collision.CollisionGroup = (byte)CollisionGroup.COLLISION_GROUP_DEBRIS;
+        model.Collision.CollisionAttribute.CollisionGroup = (byte)CollisionGroup.COLLISION_GROUP_DEBRIS;
+
+        Utilities.SetStateChanged(model, "CCollisionProperty", "m_CollisionGroup");
+        Utilities.SetStateChanged(model, "CCollisionProperty", "m_collisionAttribute");
     }
 
     private static void CreateSpawnLabel(Spawn spawn)
